@@ -42,3 +42,17 @@ Tests: `DATABASE_URL= python -m pytest` and `python -m ruff check .` in `backend
 - **Server:** Render reads `render.yaml`. Set `DATABASE_URL` there by hand, to the Neon database of Virtualyst.
 - **Login:** copy `.env.example` to `.env`, fill it, and run `python -m virtualyst.cli set-login EMAIL` in `backend`. There is one login. It lasts 30 days, and a new password ends all sessions.
 - **Daily snapshot:** add `DATABASE_URL` to the repository secrets, so the chart also gets days when nobody opens the site.
+
+## The Watch in the Cloud
+
+`.github/workflows/watch.yml` runs `python -m virtualyst.cli watch` every 15 minutes in market hours, also when no computer is on. It closes virtual trades at their stop, target or option limits, opens new ones by the rules under `[watch]` in `backend/config.toml`, and sends a Telegram message about each. GitHub sometimes starts it a few minutes late.
+
+It has no broker, reads no news, and does not manage the portfolio Quality at a Fair Price. To stop it, set `enabled = false`.
+
+Secrets of the repository (Settings, Secrets and variables, Actions):
+
+| Secret | For |
+|---|---|
+| `DATABASE_URL` | the portfolios |
+| `TELEGRAM_TOKEN` | the bot, from @BotFather. Send it the word `virtualyst` once, so it learns where to write |
+| `SITES_USERNAME`, `SITES_PASSWORD` | the login of Proofit and Nalpha, to read their lists. Without them no swing trades and no credit spreads are opened |

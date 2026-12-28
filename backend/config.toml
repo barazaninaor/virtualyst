@@ -32,6 +32,53 @@ risk_free_rate = 0.04         # PROPOSED: only for delta and theta
 [long_term]
 single_position_percent = 20  # PROPOSED
 
+# The watch that runs on GitHub every 15 minutes, also when no computer is on. It trades only virtual money, by these rules.
+[watch]
+enabled = true
+late_from = "15:15"           # New York. A breakout counts only at the close, so such trades wait for the end of the day
+options_from = "10:15"        # New York. The option quotes are 15 minutes late, and at the open they are too wide to use
+risk_percent = 1.0            # PROPOSED: of the portfolio, lost when the stop is reached
+minimum_price = 10
+minimum_volume = 250000
+minimum_score = 4             # of 5, from the Proofit lists
+volume_pace = 1.5             # Proofit: volume rises clearly
+gap_percent = 3
+gap_volume_pace = 2
+stop_atr = 1.0                # PROPOSED: the stop is at least this many daily ranges away
+stop_buffer_atr = 0.25        # Proofit: below the level
+maximum_stop_percent = 10     # PROPOSED: a stop further away is no trade
+maximum_chase_percent = 5     # PROPOSED: above the level
+reward_risk = 2.0             # PROPOSED: the target. At least minimum_target_percent
+again_after_days = 10         # PROPOSED: days without the same stock after closing it
+list_age_days = 6             # Proofit lists older than this open no trades
+
+[watch.options]               # Nalpha
+iv_rank = 50
+liquidity = 3
+days = [18, 25, 38]           # least, wanted, most
+sold_delta = 0.16
+minimum_credit_share = 0.05   # PROPOSED: of the width
+trade_risk_percent = 3
+total_risk_percent = 20
+leg_spread_share = 0.15
+leg_spread_dollars = 0.10
+open_interest = 100
+exit_days = 5
+
+[watch.puts]                  # PROPOSED: entry to long-term stocks
+days = [25, 35, 45]
+sold_delta = 0.25
+yearly_yield_percent = 6
+
+[watch.portfolios]            # the numbers of the portfolios. "Quality at a Fair Price" needs judgment, so it is not here
+breakouts = 1
+gaps = 2
+pullbacks = 3
+squeezes = 4
+shorts = 5
+premium = 6
+puts = 7
+
 # The first portfolios, one for each strategy. All start with the same cash, so they can be compared.
 # rules: swing (Proofit course), options (Nalpha course) or long_term (Analystick).
 [[portfolio]]

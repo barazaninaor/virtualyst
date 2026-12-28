@@ -1,4 +1,4 @@
-"""Commands: set-login EMAIL, and snapshot. Logs on GitHub are public, so no amounts are printed."""
+"""Commands: set-login EMAIL, snapshot, and watch. Logs on GitHub are public, so no amounts are printed."""
 from __future__ import annotations
 
 import argparse
@@ -64,14 +64,25 @@ def snapshot() -> None:
     print("Yahoo sends option prices here" if ready else "Yahoo sends no option prices here, so options keep their old price")
 
 
+def watch() -> None:
+    from virtualyst.main import service
+    from virtualyst.watch import Watch
+    service().seed()
+    print(Watch(service()).run())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="virtualyst")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("set-login", help="set the one login, replacing any previous one").add_argument("email")
     commands.add_parser("snapshot", help="save the value of every portfolio today")
+    commands.add_parser("watch", help="one round of the cloud watch: manage trades, open new ones, send alerts")
     args = parser.parse_args()
     meta.create_all(database())
-    set_login(args.email) if args.command == "set-login" else snapshot()
+    if args.command == "set-login":
+        set_login(args.email)
+    else:
+        {"snapshot": snapshot, "watch": watch}[args.command]()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+# Manages the virtual trades and sends alerts, also when no computer is on. The rules are in backend/config.toml.
+# Logs are public, so the command prints only counts.
+name: Watch
+on:
+  schedule:
+    # Every 15 minutes around the New York session in both seasons. The command itself does nothing in closed hours.
+    - cron: '4,19,34,49 13-21 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: watch
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      SITES_USERNAME: ${{ secrets.SITES_USERNAME }}
+      SITES_PASSWORD: ${{ secrets.SITES_PASSWORD }}
+    defaults: {run: {working-directory: backend}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11', cache: pip, cache-dependency-path: backend/requirements.txt}
+      - run: pip install -q -r requirements.txt
+      - run: python -m virtualyst.cli watch

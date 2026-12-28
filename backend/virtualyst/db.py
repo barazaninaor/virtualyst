@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, MetaData, String, Table, UniqueConstraint, create_engine
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine
 from sqlalchemy.engine import Engine
 
 from virtualyst.config import database_url
@@ -51,6 +51,11 @@ snapshots = Table("snapshots", meta, Column("portfolio_id", ForeignKey("portfoli
 
 marks = Table("marks", meta, Column("contract", String(60), primary_key=True), Column("price", Float, nullable=False),
               Column("at", String(32), nullable=False))
+
+
+# What the cloud watch remembers between runs, as JSON: lists of the other sites, given alerts, the Telegram chat.
+memory = Table("memory", meta, Column("key", String(40), primary_key=True), Column("value", Text, nullable=False),
+               Column("at", String(32), nullable=False))
 
 
 @lru_cache

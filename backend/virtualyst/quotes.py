@@ -66,6 +66,21 @@ class Yahoo:
             }
         return found
 
+    def history(self, symbols: list[str]) -> dict[str, dict[str, list[Any]]]:
+        """Daily candles of about 13 months, for the cloud watch."""
+        data = yf.download(sorted(set(symbols)), period="13mo", interval="1d", group_by="ticker", auto_adjust=False,
+                           progress=False, threads=True)
+        found = {}
+        for name in set(symbols):
+            try:
+                bars = data[name].dropna(subset=["Open", "High", "Low", "Close"])
+            except KeyError:
+                continue
+            if len(bars):
+                found[name] = {"day": [i.date().isoformat() for i in bars.index],
+                               **{k.lower(): [float(v) for v in bars[k].fillna(0)] for k in ("Open", "High", "Low", "Close", "Volume")}}
+        return found
+
     def expirations(self, symbol: str) -> list[str]:
         return self._keep(("expirations", symbol), lambda: list(yf.Ticker(symbol).options), 600)
 
