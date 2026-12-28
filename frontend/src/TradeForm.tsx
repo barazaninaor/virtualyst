@@ -29,7 +29,9 @@ export const TradeForm = ({ home, done }: { home: Portfolio; done: () => Promise
   const [plan, setPlan] = useState<Plan>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [expiry, setExpiry] = useState('')
   const options = kind === 'Options'
+  const typing = chain !== undefined && !chain.expirations.length // the server got no list of options
   const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPlan(undefined); setError('') }
 
   const run = async (job: () => Promise<void>) => {
@@ -42,7 +44,6 @@ export const TradeForm = ({ home, done }: { home: Portfolio; done: () => Promise
     const found = await request<Chain>(`/options/${encodeURIComponent(symbol.trim().toUpperCase())}${expiration ? `?expiration=${expiration}` : ''}`)
     setChain(found)
     setPlan(undefined)
-    if (!found.expirations.length) throw new Error('This symbol has no options.')
     if (!rows.length) choose(shape)
   })
   const choose = (name: string) => {
@@ -58,11 +59,11 @@ export const TradeForm = ({ home, done }: { home: Portfolio; done: () => Promise
   const order = (): Order => {
     const count = Number(size)
     const legs: LegOrder[] = options
-      ? rows.map((row) => ({ right: row.right, strike: value(row.strike), expiration: chain?.expiration ?? null, quantity: row.sell ? -count : count, price: value(row.price) }))
+      ? rows.map((row) => ({ right: row.right, strike: value(row.strike), expiration: (typing ? expiry : chain?.expiration) || null, quantity: row.sell ? -count : count, price: value(row.price) }))
       : [{ right: null, strike: null, expiration: null, quantity: kind === 'Short Stock' ? -count : count, price: value(price) }]
     return { symbol: symbol.trim().toUpperCase(), legs, thesis: thesis.trim(), stop: options ? null : value(stop), target: options ? null : value(target) }
   }
-  const ready = symbol.trim() && Number(size) > 0 && Number.isInteger(Number(size)) && (!options || (rows.length > 0 && rows.every((r) => r.strike)))
+  const ready = symbol.trim() && Number(size) > 0 && Number.isInteger(Number(size)) && (!options || (rows.length > 0 && rows.every((r) => r.strike && (!typing || r.price)) && (!typing || expiry)))
 
   return (
     <section className="card">
@@ -79,19 +80,21 @@ export const TradeForm = ({ home, done }: { home: Portfolio; done: () => Promise
         {options && !chain && <button className="button plain" disabled={busy || !symbol.trim()} onClick={() => void load()}>{busy ? 'Loading' : 'Load Options'}</button>}
         {options && chain && <>
           <label>Structure<select value={shape} onChange={(e) => choose(e.target.value)}>{Object.keys(SHAPES).map((s) => <option key={s}>{s}</option>)}</select></label>
-          <label>Expiration<select value={chain.expiration ?? ''} disabled={busy} onChange={(e) => void load(e.target.value)}>{chain.expirations.map((d) => <option key={d}>{d}</option>)}</select></label>
+          {typing ? <label>Expiration<input type="date" value={expiry} onChange={(e) => touch(setExpiry)(e.target.value)} /></label> : <label>Expiration<select value={chain.expiration ?? ''} disabled={busy} onChange={(e) => void load(e.target.value)}>{chain.expirations.map((d) => <option key={d}>{d}</option>)}</select></label>}
         </>}
       </div>
       {options && chain && <>
-        <p className="muted">{chain.symbol} is at {money(chain.price, 2)}. An empty price means the ask when you buy and the bid when you sell.</p>
+        <p className="muted">{chain.symbol} is at {money(chain.price, 2)}. {typing
+          ? 'Yahoo sends no list of options to the server now. Copy the expiration, strikes and prices from your broker or from Nalpha.'
+          : 'An empty price means the ask when you buy and the bid when you sell.'}</p>
         <div className="legs">{rows.map((row, i) => {
           const found = contract(row)
           return (
             <div className="leg" key={i}>
               <b className={row.sell ? 'down' : 'up'}>{row.sell ? 'Sell' : 'Buy'} {row.right === 'C' ? 'Call' : 'Put'}</b>
-              <label>Strike<select value={row.strike} onChange={(e) => change(i, { strike: e.target.value })}><option value="">Choose</option>
-                {chain.contracts.filter((c) => c.right === row.right).map((c) => <option key={c.strike} value={c.strike}>{c.strike}</option>)}</select></label>
-              <label>Price<input type="number" min={0} step="any" value={row.price} placeholder="Market" onChange={(e) => change(i, { price: e.target.value })} /></label>
+              {typing ? <label>Strike<input type="number" min={0} step="any" value={row.strike} onChange={(e) => change(i, { strike: e.target.value })} /></label> : <label>Strike<select value={row.strike} onChange={(e) => change(i, { strike: e.target.value })}><option value="">Choose</option>
+                {chain.contracts.filter((c) => c.right === row.right).map((c) => <option key={c.strike} value={c.strike}>{c.strike}</option>)}</select></label>}
+              <label>Price<input type="number" min={0} step="any" value={row.price} placeholder={typing ? '' : 'Market'} onChange={(e) => change(i, { price: e.target.value })} /></label>
               <span className="muted">{found ? `Bid ${found.bid.toFixed(2)}, ask ${found.ask.toFixed(2)}, last ${found.last?.toFixed(2) ?? '–'}, open interest ${found.interest ?? '–'}` : ''}</span>
             </div>
           )

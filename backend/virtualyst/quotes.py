@@ -1,4 +1,7 @@
-"""Prices from Yahoo. Free, not official, and late by up to 15 minutes. Tests use their own class instead."""
+"""Prices from Yahoo. Free, not official, and late by up to 15 minutes. Tests use their own class instead.
+
+Yahoo gives stock prices to the hosted server, but usually no options and no company facts. A home computer and
+GitHub can get them, and the command `snapshot` saves the prices there for the site."""
 from __future__ import annotations
 
 import time
@@ -30,7 +33,8 @@ class Yahoo:
         if key in self._kept and now - self._kept[key][0] < seconds:
             return self._kept[key][1]
         value = make()
-        self._kept[key] = (now, value)
+        if value:  # Yahoo sometimes sends nothing. Do not remember it
+            self._kept[key] = (now, value)
         return value
 
     def now(self) -> datetime:
@@ -81,7 +85,7 @@ class Yahoo:
         return found
 
     def facts(self, symbol: str) -> dict[str, Any]:
-        """Name, sector and the next earnings day. Missing ones are None."""
+        """Name, sector and the next earnings day. Missing ones are None. Nothing at all when Yahoo refuses."""
         return self._keep(("facts", symbol), lambda: self._facts(symbol), 6 * 3600)
 
     def _facts(self, symbol: str) -> dict[str, Any]:
@@ -96,4 +100,6 @@ class Yahoo:
             earnings = min(coming).isoformat() if coming else None
         except Exception:
             pass
-        return {"name": info.get("shortName"), "sector": info.get("sector"), "earnings": earnings}
+        if not info.get("shortName"):
+            return {}
+        return {"name": info["shortName"], "sector": info.get("sector"), "earnings": earnings}

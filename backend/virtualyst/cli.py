@@ -11,9 +11,33 @@ from virtualyst.auth import hash_password
 from virtualyst.db import database, meta, users
 
 
+def read_password(prompt: str) -> str:
+    """Shows a star for each character on Windows. Elsewhere nothing is shown."""
+    if sys.platform != "win32" or not sys.stdin.isatty():
+        return getpass(prompt)
+    import msvcrt
+    print(prompt, end="", flush=True)
+    typed = ""
+    while (key := msvcrt.getwch()) not in "\r\n":
+        if key == "\x03":
+            print()
+            raise KeyboardInterrupt
+        if key in "\x00\xe0":  # an arrow or function key comes as two characters
+            msvcrt.getwch()
+        elif key == "\b":
+            if typed:
+                typed = typed[:-1]
+                print("\b \b", end="", flush=True)
+        elif key.isprintable():
+            typed += key
+            print("*", end="", flush=True)
+    print()
+    return typed
+
+
 def set_login(email: str) -> None:
-    password = getpass("Password (at least 9 characters): ")
-    if password != getpass("Repeat password: "):
+    password = read_password("Password (at least 9 characters): ")
+    if password != read_password("Repeat password: "):
         sys.exit("The passwords do not match")
     try:
         hashed = hash_password(password)

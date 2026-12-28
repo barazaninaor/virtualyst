@@ -1,6 +1,6 @@
 # Every limit and cost of the virtual portfolio. "PROPOSED" means it is not from a course.
 [account]
-starting_cash = 100000        # PROPOSED: can be changed on the site until the first trade
+starting_cash = 100000        # can be changed on the site until the first trade
 benchmark = "SPY"
 
 [costs]                       # PROPOSED: close to IBKR prices

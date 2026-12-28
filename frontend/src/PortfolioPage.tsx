@@ -6,7 +6,7 @@ import { Chart } from './Chart'
 import { TradeForm } from './TradeForm'
 import { day, gain, money, percent, RULES, Stat, Title, tone } from './ui'
 
-const KINDS = { live: '', last: 'last trade', old: 'old price', cost: 'no price' }
+const KINDS = { live: '', last: 'last trade', saved: 'saved today', old: 'old price', cost: 'no price' }
 
 const Details = ({ trade, reload }: { trade: Trade; reload: () => Promise<void> }) => {
   const [error, setError] = useState('')

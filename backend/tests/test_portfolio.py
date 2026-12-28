@@ -46,6 +46,8 @@ def desk():
     t.meta.create_all(base)
     service = Service(base, Prices())
     service.seed()
+    for number in range(1, 9):  # round numbers, whatever the owner starts with
+        service.update(number, {"starting_cash": 100_000.0})
     return service
 
 
@@ -263,3 +265,39 @@ def test_api_needs_a_login(monkeypatch, tmp_path):
     t.database().dispose()
     t.database.cache_clear()
     main.service.cache_clear()
+
+
+@pytest.mark.skipif("sys.platform != 'win32'")
+def test_password_shows_stars(monkeypatch, capsys):
+    import msvcrt
+
+    from virtualyst import cli
+    keys = iter("abX\b\xe0Kc\r")
+    monkeypatch.setattr(msvcrt, "getwch", lambda: next(keys))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    assert cli.read_password("Password: ") == "abc"
+    assert capsys.readouterr().out == "Password: ***\b \b*\n"
+
+
+def test_options_without_a_chain_need_prices_and_use_saved_ones(desk):
+    legs = [leg(-1, "P", 95.0, 2.0), leg(1, "P", 90.0, 0.8)]
+    desk.quotes.quotes = {}
+    with pytest.raises(Refused, match="Enter the price"):
+        desk.open(6, order(leg(-1, "P", 95.0), leg(1, "P", 90.0)))
+    desk.open(6, order(*legs))
+    row = home(desk, 6)["open"][0]
+    assert {x["price_kind"] for x in row["legs"]} == {"cost"} and "not up to date" in " ".join(row["alerts"])
+    desk.quotes.quotes = {("P", 95.0): (1.0, 1.2), ("P", 90.0): (0.3, 0.5)}  # another computer saves prices
+    desk.overview()
+    desk.quotes.quotes = {}
+    row = home(desk, 6)["open"][0]
+    assert {x["price_kind"] for x in row["legs"]} == {"saved"} and row["value"] == pytest.approx(-70)
+    assert "not up to date" not in " ".join(row["alerts"])
+    desk.quotes.moment = datetime(2026, 12, 30, 11, 0, tzinfo=NEW_YORK)
+    assert {x["price_kind"] for x in home(desk, 6)["open"][0]["legs"]} == {"old"}
+
+
+def test_a_strike_that_does_not_exist_is_refused_even_with_a_price(desk):
+    desk.quotes.quotes = {("P", 95.0): (2.0, 2.2)}
+    with pytest.raises(Refused, match="was not found"):
+        desk.open(6, order(leg(1, "P", 94.0, 1.0)))

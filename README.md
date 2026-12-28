@@ -10,6 +10,7 @@ The money is virtual. No broker is connected and no order is ever sent. It is a 
 - **Portfolios:** eight to start with, listed in `backend/config.toml`. Swing portfolios follow the rules of Proofit, options follow Nalpha and long-term ones follow Analystick.
 - **Trades:** a trade is a list of fills. Every value and result is worked out from them, so nothing can drift apart.
 - **Prices:** Yahoo Finance, up to 15 minutes late. In market hours a stock fills at its last price, and an option at the ask when bought and the bid when sold. When the market is closed, a price must be entered by hand, and the fill is marked `manual`.
+- **Option prices on the live site:** Yahoo sends stock prices to Render but usually no options, so there the strike, the expiration and the prices are typed by hand. `python -m virtualyst.cli snapshot`, on a home computer or in the daily GitHub run, saves current option prices and the site uses them.
 - **Fees, dividends and expiration** are applied automatically. A lone sold put that ends in the money becomes shares. Other options settle at their value on the last day.
 - **Free cash:** a short stock keeps its sale money and half of its value aside. Sold options keep their worst result at expiration aside. A sold call without cover is refused.
 - **Course rules** are shown as warnings before a trade and as alerts after it. They do not block a trade. Limits are in `backend/config.toml`, and `PROPOSED` marks the ones that are not from a course.

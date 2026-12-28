@@ -106,8 +106,10 @@ class Service:
                 and any(b["day"] == now.date().isoformat() for b in bars.values()))
 
     def _marks(self, db: Connection, trades: list[Trade], bars: dict[str, Any]) -> dict[tuple[str, Leg], tuple[float, str]]:
-        """A price for every open leg, with its kind: live, last, old (saved earlier) or cost."""
-        saved = {r["contract"]: r["price"] for r in db.execute(select(t.marks)).mappings()}
+        """A price for every open leg, with its kind: live, last, saved (by another computer, in the same trading day),
+        old (saved on an earlier day) or cost."""
+        saved = {r["contract"]: (r["price"], market_day(r["at"])) for r in db.execute(select(t.marks)).mappings()}
+        latest = max((b["day"] for b in bars.values()), default="9999")
         found: dict[tuple[str, Leg], tuple[float, str]] = {}
         for trade in trades:
             symbol = trade.row["symbol"]
@@ -127,7 +129,9 @@ class Service:
                     db.execute(delete(t.marks).where(t.marks.c.contract == name))
                     db.execute(insert(t.marks).values(contract=name, price=price, at=stamp(self.quotes.now())))
                 else:
-                    price, kind = (saved[name], "old") if name in saved else (held.average, "cost")
+                    price, kind = held.average, "cost"
+                    if name in saved:
+                        price, kind = saved[name][0], "saved" if leg.right and saved[name][1] >= latest else "old"
                 found[symbol, leg] = (price, kind)
         return found
 
@@ -138,6 +142,12 @@ class Service:
             log.warning("No option prices for %s %s: %s", symbol, leg.expiration, type(error).__name__)
             return None
 
+    def _has_chain(self, symbol: str, leg: Leg) -> bool:
+        try:
+            return bool(self.quotes.chain(symbol, leg.expiration))
+        except Exception:
+            return False
+
     def _bars(self, symbols: list[str]) -> dict[str, Any]:
         try:
             return self.quotes.stocks([*symbols, settings()["account"]["benchmark"]])
@@ -147,9 +157,10 @@ class Service:
 
     def _facts(self, symbol: str) -> dict[str, Any]:
         try:
-            return self.quotes.facts(symbol)
+            found = self.quotes.facts(symbol)
         except Exception:
-            return {"name": None, "sector": None, "earnings": None}
+            found = {}
+        return found or {"name": None, "sector": None, "earnings": None}
 
     # What the market does to a trade: dividends and expiration
 
@@ -244,8 +255,9 @@ class Service:
                 raise Refused("The market is closed. Trade during market hours, or enter the price yourself.")
             if leg.right:
                 quote = self._contract(symbol, leg)
-                if quote is None:
-                    raise Refused(f"{leg_name(symbol, leg)} was not found.")
+                if quote is None and (price is None or self._has_chain(symbol, leg)):
+                    raise Refused(f"{leg_name(symbol, leg)} was not found." if self._has_chain(symbol, leg) else
+                                  "Yahoo sends no option prices now. Enter the price of every leg yourself.")
                 if price is None:
                     price = quote["ask"] if quantity > 0 else quote["bid"]
                     if price <= 0:
@@ -310,6 +322,8 @@ class Service:
         soon = (date.fromisoformat(plan["earnings"]) - today).days if plan["earnings"] else None
         if not row["thesis"].strip():
             found.append("No reason is written for this trade.")
+        if plan["name"] is None:
+            found.append("The sector and the earnings date could not be checked. Look them up before the trade.")
         if plan["side"] == "Options":
             limits, loss = settings()["options"], plan["max_loss"]
             if home["rules"] != "long_term" and loss and 100 * loss / equity > limits["one_trade_percent"]:

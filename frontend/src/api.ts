@@ -6,7 +6,7 @@ export type Side = 'Long' | 'Short' | 'Options'
 export type Right = 'C' | 'P'
 export type Leg = {
   name: string; right: Right | null; strike: number | null; expiration: string | null; quantity: number; average: number
-  price: number; price_kind: 'live' | 'last' | 'old' | 'cost'; value: number; pnl: number; iv?: number; delta?: number
+  price: number; price_kind: 'live' | 'last' | 'saved' | 'old' | 'cost'; value: number; pnl: number; iv?: number; delta?: number
 }
 export type Trade = {
   id: number; symbol: string; strategy: string; side: Side; thesis: string; stop: number | null; target: number | null
