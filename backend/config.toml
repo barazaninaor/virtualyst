@@ -1,0 +1,75 @@
+# Every limit and cost of the virtual portfolio. "PROPOSED" means it is not from a course.
+[account]
+starting_cash = 100000        # PROPOSED: can be changed on the site until the first trade
+benchmark = "SPY"
+
+[costs]                       # PROPOSED: close to IBKR prices
+per_share = 0.005
+stock_minimum = 1.0
+per_contract = 0.65
+
+[margin]
+short_stock_extra = 0.5       # a short keeps its sale money aside, and half of its value on top
+
+[stocks]                      # Proofit course
+single_position_percent = 20
+speculative_position_percent = 5
+sector_percent = 30
+minimum_reward_risk = 1
+minimum_target_percent = 10
+days_before_earnings = 14
+protect_from_gain_percent = 10
+protect_risk_of_gain_percent = 25
+
+[options]                     # Nalpha course
+one_trade_percent = 5
+take_profit_share = 0.5
+take_profit_share_iron_butterfly = 0.25
+stop_loss_share = 0.5
+days_left_warning = 7
+risk_free_rate = 0.04         # PROPOSED: only for delta and theta
+
+[long_term]
+single_position_percent = 20  # PROPOSED
+
+# The first portfolios, one for each strategy. All start with the same cash, so they can be compared.
+# rules: swing (Proofit course), options (Nalpha course) or long_term (Analystick).
+[[portfolio]]
+name = "Breakouts"
+rules = "swing"
+goal = "Long stocks that close at a new high on strong volume, or leave a flag near the high."
+
+[[portfolio]]
+name = "Gap and Volume"
+rules = "swing"
+goal = "Long stocks that gap up at least 3% on twice the usual volume and keep the gap open."
+
+[[portfolio]]
+name = "Pullbacks"
+rules = "swing"
+goal = "Long stocks in a rising trend that come back to support and hold it."
+
+[[portfolio]]
+name = "Short Squeeze"
+rules = "swing"
+goal = "Long stocks with many short sellers, near their high. Speculative, so positions stay small."
+
+[[portfolio]]
+name = "Swing Shorts"
+rules = "swing"
+goal = "Short stocks that break support in a falling trend."
+
+[[portfolio]]
+name = "Sell Premium"
+rules = "options"
+goal = "Credit spreads and iron condors at IV Rank 50 or more, with no earnings before expiration."
+
+[[portfolio]]
+name = "Long-Term Puts"
+rules = "long_term"
+goal = "Enter long-term stocks by selling puts that are fully covered by cash."
+
+[[portfolio]]
+name = "Quality at a Fair Price"
+rules = "long_term"
+goal = "Good businesses bought below an estimate of their value, by the analysis in Analystick."
