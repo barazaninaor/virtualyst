@@ -30,6 +30,12 @@ class Telegram:
                 return message["chat"]["id"]
         return None
 
+    def problem(self) -> str:
+        """Why no chat was found, without the name of the bot, because logs are public."""
+        name = self._ask("getMe", {}).get("username", "").lower()
+        whose = "the Virtualyst bot" if WORD in name else "a different bot, not the Virtualyst one"
+        return f"No chat is connected. The token is of {whose}, which has {len(self._ask('getUpdates', {'timeout': 0}))} new messages"
+
     def send(self, chat: int, text: str) -> None:
         for start in range(0, len(text), 4000):
             self._ask("sendMessage", {"chat_id": chat, "text": text[start:start + 4000], "disable_web_page_preview": True})

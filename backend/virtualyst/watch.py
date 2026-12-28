@@ -122,11 +122,15 @@ class Watch:
                 if chat is None and (chat := self.telegram.find_chat()) is not None:
                     self.remember("telegram", chat)
                     self.telegram.send(chat, "✅ Virtualyst מחובר. מכאן יגיעו ההתראות על התיקים הווירטואליים.")
-                if chat is not None and self.messages:
+                if chat is None:
+                    log.warning("%s", self.telegram.problem())
+                elif self.messages:
                     self.telegram.send(chat, "\n\n".join(self.messages))
             except RuntimeError as error:
                 log.warning("%s", error)
                 sent = False
+        else:
+            log.warning("TELEGRAM_TOKEN is empty, so no message can be sent")
         if not sent and "summary" in self.given:
             self.given.remove("summary")  # try the summary again in the next run
         self.remember("given", {"day": day, "keys": self.given})
