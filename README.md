@@ -47,6 +47,8 @@ Tests: `DATABASE_URL= python -m pytest` and `python -m ruff check .` in `backend
 
 `.github/workflows/watch.yml` runs `python -m virtualyst.cli watch` every 15 minutes in market hours, also when no computer is on. It closes virtual trades at their stop, target or option limits, opens new ones by the rules under `[watch]` in `backend/config.toml`, and sends a Telegram message about each. GitHub sometimes starts it a few minutes late.
 
+From Analystick it reads whether a business is good and its price is low. A long-term stock with a weak business gets no sold put, a high price is written in the reason of the trade, and a new "yes" sends a message. It does not open a trade by itself.
+
 It has no broker, reads no news, and does not manage the portfolio Quality at a Fair Price. To stop it, set `enabled = false`.
 
 Secrets of the repository (Settings, Secrets and variables, Actions):
@@ -55,4 +57,4 @@ Secrets of the repository (Settings, Secrets and variables, Actions):
 |---|---|
 | `DATABASE_URL` | the portfolios |
 | `TELEGRAM_TOKEN` | the bot, from @BotFather. Send it the word `virtualyst` once, so it learns where to write |
-| `SITES_USERNAME`, `SITES_PASSWORD` | the login of Proofit and Nalpha, to read their lists. Without them no swing trades and no credit spreads are opened |
+| `SITES_USERNAME`, `SITES_PASSWORD` | the login of Proofit, Nalpha and Analystick, to read them. Without them no swing trades and no credit spreads are opened |

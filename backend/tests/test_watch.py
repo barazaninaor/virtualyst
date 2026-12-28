@@ -28,6 +28,27 @@ class Chat:
 
 class Lists:
     screens, rows, session = {}, [], "2026-12-28"
+    answers, asked, seconds = {}, [], 0
+
+    def __init__(self):
+        self.answers, self.asked = {}, []
+
+    def Analystick(self):
+        return self
+
+    def clock(self):
+        return self.seconds
+
+    def stocks(self):
+        return ["AAA"]
+
+    def opinion(self, symbol):
+        self.asked.append(symbol)
+        answer = self.answers.get(symbol, "maybe")
+        if answer == "error":
+            raise TimeoutError
+        return {"answer": answer, "title": "A title", "business": "weak" if answer == "no" else "good",
+                "value": 150.0, "price": 100.0, "business_score": 80, "limits": []}
 
     def ready(self):
         return True
@@ -181,8 +202,24 @@ def test_puts_on_long_term_stocks(world):
     Watch(desk, chat, Lists()).remember("long_term", ["XYZ"])
     desk.quotes.candles["XYZ"], desk.quotes.quotes = bars(100), chain(100)
     run(NOON)
+    assert not home(desk, 7)["open"]  # the analysis comes first
+    run(NOON)
     row = home(desk, 7)["open"][0]
+    assert "Analystick: A title" in row["thesis"]
     assert row["strategy"] == "Short Put" and row["quantity"] == 1
+
+
+def test_analystick_stops_puts_on_a_weak_business_and_reports_a_low_price(world):
+    desk, lists, chat, run = world  # noqa: F811
+    Watch(desk, chat, lists).remember("long_term", ["XYZ"])
+    desk.quotes.candles["XYZ"], desk.quotes.quotes = bars(100), chain(100)
+    lists.answers = {"XYZ": "no", "AAA": "yes"}
+    text = run(NOON)
+    assert "AAA: 100.00$" in text and "לא אמכור עליהן פוטים" in text and lists.asked == ["XYZ", "AAA"]
+    assert "Analystick" not in run(NOON) and len(lists.asked) == 2 and not home(desk, 7)["open"]
+    lists.answers["XYZ"] = "error"  # the last answer stays
+    assert "לא נקראו היום" in run(datetime(2026, 12, 30, 12, 30, tzinfo=NEW_YORK))
+    assert lists.asked == ["XYZ", "AAA", "XYZ"] and not home(desk, 7)["open"]
 
 
 def test_summary_once_and_again_after_a_failed_message(world):

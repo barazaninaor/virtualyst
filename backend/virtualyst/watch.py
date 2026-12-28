@@ -228,6 +228,7 @@ class Watch:
         if self.options_ready and self.now.time() <= time(15, 50):
             self.sell_premium(premium, bench)
             self.sell_puts(wanted or [])
+        self.read_analystick(wanted or [])  # last, because it is slow
 
     def market(self, bench: str) -> None:
         bar = self.today.get(bench)
@@ -388,9 +389,59 @@ class Watch:
                 "thesis": f"Cloud watch: IV Rank {row['iv_rank']}, sold near delta {rules['sold_delta']}, {earnings} expiration"},
                 known=True)
 
+    def read_analystick(self, wanted: list[str]) -> None:
+        """Reads the oldest analyses again, as many as the time of one run allows."""
+        if not self.lists.ready():
+            return
+        rules, start, failures = self.rules["analystick"], self.lists.clock(), 0
+        saved = self.recall("analystick")[0] or {"stocks": [], "opinions": {}}
+        opinions, cheap, weak = saved["opinions"], [], []
+        try:
+            site = self.lists.Analystick()
+            if not saved["stocks"] or self.first_time("analystick stocks"):
+                saved["stocks"] = site.stocks()
+            due = []
+            for symbol in dict.fromkeys([*wanted, *saved["stocks"]]):
+                at = opinions.get(symbol, {}).get("at")
+                days = rules["long_term_days" if symbol in wanted else "other_days"]
+                if at is None or self.now - datetime.fromisoformat(at) >= timedelta(days=days):
+                    due.append((symbol not in wanted, at or "", symbol))
+            for _, _, symbol in sorted(due):
+                if failures == 3 or self.lists.clock() - start > rules["seconds"]:
+                    break
+                before = opinions.get(symbol, {})
+                try:
+                    now = site.opinion(symbol)
+                except Exception as error:
+                    failures += 1
+                    log.warning("No analysis: %s", type(error).__name__)
+                    now = {k: v for k, v in before.items() if k != "at"}  # keep the last answer, and let the others have a turn
+                opinions[symbol] = {**now, "at": stamp(self.now)}
+                if symbol in wanted and now.get("business") == "weak" != before.get("business"):
+                    weak.append(symbol)
+                if now.get("answer") == "yes" != before.get("answer"):
+                    cheap.append(f"{symbol}: {now['price']:,.2f}$, שווי מוערך {now['value']:,.2f}$, ציון עסק {now['business_score']}")
+        except Exception as error:
+            failures += 1
+            log.warning("No analysis: %s", type(error).__name__)
+        self.remember("analystick", saved)
+        if failures and self.first_time("site:analystick"):
+            self.messages.append("⚠️ חלק מהניתוחים של Analystick לא נקראו היום. אני ממשיך עם הניתוחים האחרונים.")
+        if cheap:
+            self.messages.append("🔎 לפי Analystick, עסק טוב במחיר נמוך מהשווי המוערך:\n" + "\n".join(cheap)
+                                 + "\nזו נקודה לבדיקה, ולא נפתחה עסקה.")
+        if weak:
+            self.messages.append(f"⏸️ לפי Analystick העסק חלש: {', '.join(weak)}. לא אמכור עליהן פוטים כל עוד זה כך.")
+
     def sell_puts(self, symbols: list[str]) -> None:
         rules = self.rules["puts"]
+        opinions = (self.recall("analystick")[0] or {}).get("opinions", {})
         for symbol in symbols:
+            if self.lists.ready() and symbol not in opinions:
+                continue  # its analysis is read first
+            opinion = opinions.get(symbol, {})
+            if opinion.get("business") == "weak":
+                continue  # a high price stops nothing: the owner chose these stocks, and a put enters below the price
             bar = self.today.get(symbol)
             if not bar or not self.free_to_open("puts", symbol) or not (board := self.board(symbol, rules["days"])):
                 continue
@@ -407,7 +458,8 @@ class Watch:
                 continue
             self.open("puts", {"symbol": symbol, "legs": [{"right": "P", "strike": strike, "expiration": day, "quantity": -1}],
                                "thesis": f"Cloud watch: a long-term stock, entry at {strike:g} if assigned. "
-                                         f"The premium is {yearly:.0f}% a year of the cash kept aside"})
+                                         f"The premium is {yearly:.0f}% a year of the cash kept aside"
+                                         + (f". Analystick: {opinion['title']}" if opinion.get("title") else "")})
 
     # After the close
 

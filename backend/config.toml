@@ -70,6 +70,11 @@ days = [25, 35, 45]
 sold_delta = 0.25
 yearly_yield_percent = 6
 
+[watch.analystick]            # PROPOSED: how often to read each analysis. The answer itself is a fixed rule of Analystick
+long_term_days = 1            # the owner's long-term stocks
+other_days = 7                # the companies in its model portfolios
+seconds = 120                 # in one run. The rest wait for the next run
+
 [watch.portfolios]            # the numbers of the portfolios. "Quality at a Fair Price" needs judgment, so it is not here
 breakouts = 1
 gaps = 2
