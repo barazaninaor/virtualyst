@@ -92,9 +92,9 @@ def test_breakout_waits_for_the_end_of_the_day(world):
     desk, lists, _, run = world  # noqa: F811
     lists.screens = {"flag": [item()]}
     desk.quotes.price["XYZ"], desk.quotes.candles["XYZ"] = 101.0, bars(101)
-    assert "עוד לא אושרה" in run(NOON) and not home(desk)["open"]
-    assert "עוד לא אושרה" not in run(NOON)
-    assert "נפתחה עסקה וירטואלית" in run(LATE)
+    assert "not confirmed at the close" in run(NOON) and not home(desk)["open"]
+    assert "not confirmed at the close" not in run(NOON)
+    assert "Virtual trade opened" in run(LATE)
     row = home(desk)["open"][0]
     assert row["stop"] < 100 and row["target"] >= 111 and row["thesis"].startswith("Cloud watch: Above 100")
     risk = (101 - row["stop"]) * row["quantity"]
@@ -122,7 +122,7 @@ def test_old_lists_and_quiet_volume_open_nothing(world):
     desk.quotes.candles["XYZ"] = bars(101)
     with desk.database.begin() as db:
         db.exec_driver_sql("delete from memory")
-    assert "ישנה מדי" in run() and not home(desk)["open"]
+    assert "is too old" in run() and not home(desk)["open"]
 
 
 def test_gap_pullback_squeeze_and_short(world):
@@ -147,7 +147,7 @@ def test_stop_target_and_protection(world):
     desk.open(1, order(leg(10, price=50.0), symbol="ABC", stop=45.0, target=60.0))
     desk.quotes.price |= {"XYZ": 120.0, "ABC": 44.0}
     text = run()
-    assert "ABC" in text and "🔴" in text and "הסטופ הועלה ל־115" in text
+    assert "ABC" in text and "🔴" in text and "stop was raised to $115" in text
     assert [r["stop"] for r in home(desk)["open"]] == [115]
     desk.quotes.price["XYZ"] = 114.0
     assert "🟢" in run() and not home(desk)["open"]
@@ -172,7 +172,7 @@ def test_sells_premium_and_takes_profit(world):
     row = home(desk, 6)["open"][0]
     assert row["strategy"] == "Bull Put Spread" and row["max_loss"] <= 3000 and row["contracts"][0]["expiration"] == EXP
     desk.quotes.quotes = chain(100, iv=0.25)
-    assert "מהרווח המרבי" in run(NOON) and not home(desk, 6)["open"]
+    assert "of the maximum profit" in run(NOON) and not home(desk, 6)["open"]
 
 
 def test_wide_quotes_at_the_open_close_nothing(world):
@@ -185,7 +185,7 @@ def test_wide_quotes_at_the_open_close_nothing(world):
     desk.quotes.quotes = {("P", 95.0): (4.9, 5.0), ("P", 90.0): (0.1, 0.3)}
     run(datetime(2026, 12, 29, 9, 45, tzinfo=NEW_YORK))
     assert len(home(desk, 6)["open"]) == 1
-    assert "לגבול של הקורס" in run(NOON) and not home(desk, 6)["open"]
+    assert "reached the course's limit" in run(NOON) and not home(desk, 6)["open"]
 
 
 def test_condor_in_a_fall_without_the_market(world):
@@ -215,10 +215,10 @@ def test_analystick_stops_puts_on_a_weak_business_and_reports_a_low_price(world)
     desk.quotes.candles["XYZ"], desk.quotes.quotes = bars(100), chain(100)
     lists.answers = {"XYZ": "no", "AAA": "yes"}
     text = run(NOON)
-    assert "AAA: 100.00$" in text and "לא אמכור עליהן פוטים" in text and lists.asked == ["XYZ", "AAA"]
+    assert "AAA: $100.00" in text and "No puts will be sold on them" in text and lists.asked == ["XYZ", "AAA"]
     assert "Analystick" not in run(NOON) and len(lists.asked) == 2 and not home(desk, 7)["open"]
     lists.answers["XYZ"] = "error"  # the last answer stays
-    assert "לא נקראו היום" in run(datetime(2026, 12, 30, 12, 30, tzinfo=NEW_YORK))
+    assert "could not be read today" in run(datetime(2026, 12, 30, 12, 30, tzinfo=NEW_YORK))
     assert lists.asked == ["XYZ", "AAA", "XYZ"] and not home(desk, 7)["open"]
 
 
@@ -228,5 +228,5 @@ def test_summary_once_and_again_after_a_failed_message(world):
     chat.works = False
     run(CLOSED)
     chat.works = True
-    assert "סיכום היום" in run(CLOSED)
-    assert "סיכום היום" not in run(CLOSED)
+    assert "Today in the Virtual Portfolios" in run(CLOSED)
+    assert "Today in the Virtual Portfolios" not in run(CLOSED)

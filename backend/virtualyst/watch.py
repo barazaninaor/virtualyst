@@ -49,6 +49,10 @@ class Today:
         self.upper_half = self.price >= (self.high + self.low) / 2
 
 
+def signed(amount: float) -> str:
+    return f"{'-' if amount < 0 else '+'}${abs(amount):,.0f}"
+
+
 class Watch:
     def __init__(self, service: Service, telegram: Telegram | None = None, lists: Any = sites) -> None:
         self.service, self.telegram, self.lists = service, telegram or Telegram(), lists
@@ -86,7 +90,7 @@ class Watch:
             except Exception as error:
                 log.warning("No lists from %s: %s", name, type(error).__name__)
                 if self.first_time(f"site:{name}"):
-                    self.messages.append(f"⚠️ לא הצלחתי לקרוא היום את הרשימות של {name.capitalize()}. אני ממשיך עם הרשימות האחרונות.")
+                    self.messages.append(f"⚠️ The lists of {name.capitalize()} could not be read today. The last ones stay in use.")
         return saved or {}
 
     # A run
@@ -121,7 +125,7 @@ class Watch:
                 chat, _ = self.recall("telegram")
                 if chat is None and (chat := self.telegram.find_chat()) is not None:
                     self.remember("telegram", chat)
-                    self.telegram.send(chat, "✅ Virtualyst מחובר. מכאן יגיעו ההתראות על התיקים הווירטואליים.")
+                    self.telegram.send(chat, "✅ Virtualyst is connected. Alerts about the virtual portfolios will arrive here.")
                 if chat is None:
                     log.warning("%s", self.telegram.problem())
                 elif self.messages:
@@ -150,9 +154,9 @@ class Watch:
                 if stock and fresh:
                     sign, spot = 1 if row["quantity"] > 0 else -1, row["spot"]
                     if row["stop"] and sign * (spot - row["stop"]) <= 0:
-                        reason = f"המחיר ({spot:.2f}) עבר את הסטופ {row['stop']:g}"
+                        reason = f"The price (${spot:.2f}) passed the stop at ${row['stop']:g}"
                     elif row["target"] and sign * (spot - row["target"]) >= 0:
-                        reason = f"המחיר ({spot:.2f}) הגיע ליעד {row['target']:g}"
+                        reason = f"The price (${spot:.2f}) reached the target at ${row['target']:g}"
                     elif home["rules"] == "swing":
                         entry = row["entry_price"]
                         if 100 * sign * (spot - entry) / entry >= stocks["protect_from_gain_percent"]:
@@ -160,18 +164,20 @@ class Watch:
                             if not row["stop"] or sign * (level - row["stop"]) > 0:
                                 self.service.edit(row["id"], {"stop": level})
                                 if self.first_time(f"stop:{row['id']}"):
-                                    self.messages.append(f"🔒 {row['symbol']} ({home['name']}): הסטופ הועלה ל־{level:g} כדי לשמור על הרווח."
+                                    self.messages.append(f"🔒 {row['symbol']} ({home['name']}): the stop was raised to "
+                                                         f"${level:g} to protect the profit."
                                                          if sign > 0 else
-                                                         f"🔒 {row['symbol']} ({home['name']}): הסטופ הורד ל־{level:g} כדי לשמור על הרווח.")
+                                                         f"🔒 {row['symbol']} ({home['name']}): the stop was lowered to "
+                                                         f"${level:g} to protect the profit.")
                                 continue
                 elif home["rules"] == "options" and fresh and not stock and self.options_ready and self.narrow(row):
                     share = limits["take_profit_share_iron_butterfly" if row["strategy"] == "Iron Butterfly" else "take_profit_share"]
                     if row["max_profit"] and pnl >= share * row["max_profit"] > 0:
-                        reason = f"הושגו {100 * pnl / row['max_profit']:.0f}% מהרווח המרבי"
+                        reason = f"{100 * pnl / row['max_profit']:.0f}% of the maximum profit was reached"
                     elif row["max_loss"] and pnl <= -limits["stop_loss_share"] * row["max_loss"]:
-                        reason = "ההפסד הגיע לגבול של הקורס"
+                        reason = "The loss reached the course's limit"
                     elif row["days_left"] is not None and row["days_left"] <= self.rules["options"]["exit_days"]:
-                        reason = f"ימים לפקיעה: {row['days_left']}"
+                        reason = f"Days left to expiration: {row['days_left']}"
                 if reason:
                     self.close(home, row, reason, dead)
                     continue
@@ -193,13 +199,14 @@ class Watch:
             self.service.close(row["id"], prices=prices)
         except Refused as error:
             if self.first_time(f"close:{row['id']}"):
-                self.messages.append(f"⚠️ {row['symbol']} ({home['name']}): צריך לסגור ({reason}), אבל זה לא הצליח: {error}")
+                self.messages.append(f"⚠️ {row['symbol']} ({home['name']}): this trade should be closed ({reason}), but it "
+                                     f"did not work: {error}")
             return
         self.closed += 1
         after = next(r for p in self.service.overview()["portfolios"] for r in p["closed"] if r["id"] == row["id"])
         color = "🟢" if after["pnl"] > 0 else "🔴"
-        self.messages.append(f"{color} נסגרה עסקה וירטואלית: {row['symbol']}, {row['strategy']} ({home['name']})\n"
-                             f"תוצאה: {after['pnl']:+,.0f}$. {reason}.")
+        self.messages.append(f"{color} Virtual trade closed: {row['symbol']}, {row['strategy']} ({home['name']})\n"
+                             f"Result: {signed(after['pnl'])}. {reason}.")
 
     # New trades
 
@@ -210,7 +217,7 @@ class Watch:
         screens = proofit.get("screens", {}) if proofit.get("session") and (
             self.now.date() - date.fromisoformat(proofit["session"])).days <= self.rules["list_age_days"] else {}
         if proofit and not screens and self.first_time("old lists"):
-            self.messages.append("⚠️ הסריקה האחרונה של Proofit ישנה מדי, אז לא ייפתחו לפיה עסקאות. היא מתעדכנת כשהמחשב דלוק.")
+            self.messages.append("⚠️ The last Proofit scan is too old, so it opens no trades. It updates when the computer is on.")
         good = {name: [m for m in found if (m["price"] or 0) >= self.rules["minimum_price"]
                        and (m["average_volume"] or 0) >= self.rules["minimum_volume"] and m["level"]]
                 for name, found in screens.items()}
@@ -237,7 +244,7 @@ class Watch:
     def market(self, bench: str) -> None:
         bar = self.today.get(bench)
         if bar and abs(bar.change) >= 1.5 and self.first_time("market"):
-            self.messages.append(f"📉📈 כל השוק זז: {bench} {bar.change:+.1f}% היום.")
+            self.messages.append(f"📉📈 The whole market is moving: {bench} {bar.change:+.1f}% today.")
 
     def swing(self, good: dict[str, list[dict[str, Any]]], falling: list[dict[str, Any]]) -> None:
         rules, late = self.rules, self.now.time() >= time.fromisoformat(self.rules["late_from"])
@@ -267,9 +274,10 @@ class Watch:
                 self.trade_stock(kind, item, level, reason)
             elif kind != "pullbacks" and self.first_time(f"early:{kind}:{item['symbol']}"):
                 bar = self.today[item["symbol"]]
-                name = {"breakouts": "פריצה", "squeezes": "מניה עם הרבה שורטיסטים פורצת", "gaps": "גאפ פתוח", "shorts": "שבירת תמיכה"}[kind]
-                self.messages.append(f"👀 {item['symbol']}: {name}, עוד לא אושרה בסגירה.\n"
-                                     f"{bar.price:.2f}$, {bar.change:+.1f}% היום, קצב נפח {bar.pace:.1f}. הרמה: {level:.2f}")
+                name = {"breakouts": "Breakout", "squeezes": "Breakout with many short sellers", "gaps": "Open gap",
+                        "shorts": "Break below support"}[kind]
+                self.messages.append(f"👀 {item['symbol']}: {name}, not confirmed at the close yet.\n"
+                                     f"${bar.price:.2f}, {bar.change:+.1f}% today, volume pace {bar.pace:.1f}. Level: ${level:.2f}")
 
     def free_to_open(self, kind: str, symbol: str) -> bool:
         home = self.homes.get(kind)
@@ -311,11 +319,12 @@ class Watch:
         except Refused:
             return False
         self.opened += 1
-        legs = "\n".join(f"{'קנייה' if leg['quantity'] > 0 else 'מכירה'}: {abs(leg['quantity'])} × {leg['name']} במחיר {leg['price']:.2f}$"
+        legs = "\n".join(f"{'Buy' if leg['quantity'] > 0 else 'Sell'}: {abs(leg['quantity'])} × {leg['name']} at ${leg['price']:.2f}"
                          for leg in plan["legs"])
-        limits = (f"סטופ {order['stop']:g}, יעד {order['target']:g}" if order.get("stop") else
-                  f"רווח מרבי {plan['max_profit']:,.0f}$, הפסד מרבי {plan['max_loss']:,.0f}$")
-        self.messages.append(f"🆕 נפתחה עסקה וירטואלית ({home['name']})\n{legs}\n{limits}\n{order['thesis'].removeprefix('Cloud watch: ')}")
+        limits = (f"Stop ${order['stop']:g}, target ${order['target']:g}" if order.get("stop") else
+                  f"Maximum profit ${plan['max_profit']:,.0f}, maximum loss ${plan['max_loss']:,.0f}")
+        why = order["thesis"].removeprefix("Cloud watch: ")
+        self.messages.append(f"🆕 Virtual trade opened ({home['name']})\n{legs}\n{limits}\n{why[:1].upper() + why[1:]}")
         self.homes = {k: next(p for p in self.service.overview()["portfolios"] if p["id"] == h["id"]) if k == kind else h
                       for k, h in self.homes.items()}
         return True
@@ -424,18 +433,20 @@ class Watch:
                 if symbol in wanted and now.get("business") == "weak" != before.get("business"):
                     weak.append(symbol)
                 if now.get("answer") == "yes" != before.get("answer"):
-                    cheap.append(f"{symbol}: {now['price']:,.2f}$, שווי מוערך {now['value']:,.2f}$, ציון עסק {now['business_score']}")
+                    cheap.append(f"{symbol}: ${now['price']:,.2f}, estimated value ${now['value']:,.2f}, "
+                                 f"business score {now['business_score']}")
         except Exception as error:
             failures += 1
             log.warning("No analysis: %s", type(error).__name__)
         self.remember("analystick", saved)
         if failures and self.first_time("site:analystick"):
-            self.messages.append("⚠️ חלק מהניתוחים של Analystick לא נקראו היום. אני ממשיך עם הניתוחים האחרונים.")
+            self.messages.append("⚠️ Some Analystick analyses could not be read today. The last ones stay in use.")
         if cheap:
-            self.messages.append("🔎 לפי Analystick, עסק טוב במחיר נמוך מהשווי המוערך:\n" + "\n".join(cheap)
-                                 + "\nזו נקודה לבדיקה, ולא נפתחה עסקה.")
+            self.messages.append("🔎 Analystick: good businesses priced below their estimated value:\n" + "\n".join(cheap)
+                                 + "\nThis is a point to check. No trade was opened.")
         if weak:
-            self.messages.append(f"⏸️ לפי Analystick העסק חלש: {', '.join(weak)}. לא אמכור עליהן פוטים כל עוד זה כך.")
+            self.messages.append(f"⏸️ Analystick rates these businesses as weak: {', '.join(weak)}. No puts will be sold on "
+                                 "them while this is so.")
 
     def sell_puts(self, symbols: list[str]) -> None:
         rules = self.rules["puts"]
@@ -474,7 +485,7 @@ class Watch:
         rows = picture["portfolios"]
         trades = [r for p in rows for r in [*p["open"], *p["closed"]]]
         new, done = sum(today(r["opened_at"]) for r in trades), [r for r in trades if today(r["closed_at"])]
-        lines = [f"{p['name']}: {p['equity']:,.0f}$ ({p['return_percent']:+.2f}%, היום {p['day_change']:+,.0f}$)"
+        lines = [f"{p['name']}: ${p['equity']:,.0f} ({p['return_percent']:+.2f}%, today {signed(p['day_change'])})"
                  for p in rows if not p["archived"]]
-        self.messages.append(f"📊 סיכום היום בתיקים הווירטואליים\nנפתחו {new}, נסגרו {len(done)}"
-                             + (f" (תוצאה: {sum(r['pnl'] for r in done):+,.0f}$)" if done else "") + "\n\n" + "\n".join(lines))
+        self.messages.append(f"📊 Today in the Virtual Portfolios\nOpened {new}, closed {len(done)}"
+                             + (f" (result: {signed(sum(r['pnl'] for r in done))})" if done else "") + "\n\n" + "\n".join(lines))
