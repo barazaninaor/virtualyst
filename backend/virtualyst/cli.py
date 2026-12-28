@@ -8,6 +8,7 @@ from getpass import getpass
 from sqlalchemy import delete, insert
 
 from virtualyst.auth import hash_password
+from virtualyst.config import settings
 from virtualyst.db import database, meta, users
 
 
@@ -56,6 +57,11 @@ def snapshot() -> None:
     if not found["prices"]:
         sys.exit("No prices, so nothing was saved")
     print(f"Checked {len(found['portfolios'])} portfolios")
+    try:
+        ready = bool(service().quotes.expirations(settings()["account"]["benchmark"]))
+    except Exception:
+        ready = False
+    print("Yahoo sends option prices here" if ready else "Yahoo sends no option prices here, so options keep their old price")
 
 
 def main() -> None:

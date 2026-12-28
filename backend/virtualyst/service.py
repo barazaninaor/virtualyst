@@ -7,7 +7,7 @@ import threading
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from math import inf
+from math import gcd, inf
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
@@ -33,6 +33,8 @@ class Trade:
     row: dict[str, Any]
     fills: list[Fill] = field(default_factory=list)
     income: float = 0.0
+    ended: str = ""  # the source of the last fill
+    entry: dict[str, Any] = field(default_factory=dict)
 
     @property
     def held(self) -> e.Quantities:
@@ -80,6 +82,10 @@ class Service:
             if r["trade_id"] in trades:
                 trades[r["trade_id"]].fills.append(
                     Fill(Leg(r["option_right"], r["strike"], r["expiration"]), r["quantity"], r["price"], r["fee"], r["at"]))
+                trades[r["trade_id"]].ended = r["source"]
+        for r in db.execute(select(t.entries)).mappings():
+            if r["trade_id"] in trades:
+                trades[r["trade_id"]].entry = {k: v for k, v in r.items() if k != "trade_id"}
         for r in db.execute(select(t.incomes)).mappings():
             if r["trade_id"] in trades:
                 trades[r["trade_id"]].income += r["amount"]
@@ -201,6 +207,7 @@ class Service:
 
     def _add(self, db: Connection, trade: Trade, fill: Fill, source: str) -> None:
         trade.fills.append(fill)
+        trade.ended = source
         db.execute(insert(t.fills).values(
             trade_id=trade.row["id"], option_right=fill.leg.right, strike=fill.leg.strike, expiration=fill.leg.expiration,
             quantity=fill.quantity, price=fill.price, fee=fill.fee, at=fill.at, source=source))
@@ -334,14 +341,15 @@ class Service:
             return found
         size, entry = held[Leg()], trade.fills[0].price
         sign = 1 if size > 0 else -1
-        same = sum(abs(x.held.get(Leg(), 0)) * price(row["symbol"], Leg()) for x in others if x.row["symbol"] == row["symbol"])
+        same = sum(abs(x.held[Leg()]) * price(row["symbol"], Leg()) for x in others
+                   if x.row["symbol"] == row["symbol"] and Leg() in x.held)
         part = 100 * (abs(size) * entry + same) / equity
         limit = settings()["long_term"]["single_position_percent"] if home["rules"] == "long_term" else rules["single_position_percent"]
         if part > limit:
             found.append(f"The position is {part:.1f}% of the portfolio. The limit is {limit}%.")
         if row["sector"]:
             sector = 100 * (abs(size) * entry + sum(abs(x.held.get(Leg(), 0)) * price(x.row["symbol"], Leg())
-                                                   for x in others if x.row["sector"] == row["sector"])) / equity
+                                                   for x in others if x.row["sector"] == row["sector"] and Leg() in x.held)) / equity
             if sector > rules["sector_percent"]:
                 found.append(f"{row['sector']} would be {sector:.0f}% of the portfolio. The limit is {rules['sector_percent']}%.")
         if home["rules"] == "long_term":
@@ -377,6 +385,11 @@ class Service:
             fills, trade.fills = trade.fills, []
             for fill, source in zip(fills, sources, strict=True):
                 self._add(db, trade, fill, source)
+            bar = self._bars([trade.row["symbol"]]).get(trade.row["symbol"])
+            spot = bar["price"] if bar else None
+            greeks = self._greeks({f.leg: (f.quantity, f.price) for f in trade.fills}, spot)[1]
+            db.execute(insert(t.entries).values(trade_id=trade.row["id"], spot=spot, stop=row["stop"],
+                                                earnings=plan["earnings"], **greeks))
             return trade.row["id"]
 
     def change(self, trade_id: int, legs: list[dict[str, Any]]) -> None:
@@ -505,39 +518,57 @@ class Service:
                 "stats": _stats(rows), "history": history,
                 "open": [r for r in rows if r["legs"]], "closed": [r for r in rows if not r["legs"]][::-1]}
 
+    def _greeks(self, legs: dict[Leg, tuple[int, float]], spot: float | None) -> tuple[dict[Leg, dict[str, float]], dict[str, float | None]]:
+        """IV and Greeks from the prices: of one contract for each leg, and of the whole trade (100 shares a contract)."""
+        today, rate = self.quotes.now().date(), settings()["options"]["risk_free_rate"]
+        names, single = ("delta", "gamma", "theta", "vega"), {}
+        for leg, (_, price) in legs.items():
+            if leg.right:
+                left = e.years_left(leg.expiration, today)
+                iv = e.implied_vol(leg.right, price, spot, leg.strike, left, rate) if spot else None
+                if iv:
+                    greeks = e.model(leg.right, spot, leg.strike, left, iv, rate)
+                    single[leg] = {"iv": round(100 * iv, 1), **{k: round(greeks[k], 4) for k in names}}
+        options = [leg for leg in legs if leg.right]
+        if len(single) != len(options):
+            return single, dict.fromkeys(("iv", *names))
+        whole = {k: sum(legs[leg][0] * 100 * single[leg][k] for leg in options) for k in names}
+        whole["delta"] += sum(q for leg, (q, _) in legs.items() if not leg.right)
+        return single, {"iv": round(sum(x["iv"] for x in single.values()) / len(single), 1) if single else None,
+                        **{k: round(v, 2) for k, v in whole.items()}}
+
     def _row(self, home: dict[str, Any], trade: Trade, bars: dict[str, Any],
              marks: dict[tuple[str, Leg], tuple[float, str]], equity: float) -> dict[str, Any]:
         row, symbol, held = trade.row, trade.row["symbol"], trade.held
-        today, rate = self.quotes.now().date(), settings()["options"]["risk_free_rate"]
+        today = self.quotes.now().date()
         spot = bars[symbol]["price"] if symbol in bars else None
+        previous = bars[symbol]["previous"] if symbol in bars else None
         books = e.holdings(trade.fills)
         first = {f.leg: f.quantity for f in trade.opening}
-        legs, delta, theta, known = [], 0.0, 0.0, True
+        single, greeks = self._greeks({leg: (q, marks[symbol, leg][0]) for leg, q in held.items()}, spot)
+        legs = []
         for leg, q in held.items():
             mark, kind = marks[symbol, leg]
             item = {"name": leg_name(symbol, leg), "right": leg.right, "strike": leg.strike, "expiration": leg.expiration,
                     "quantity": q, "average": round(books[leg].average, 4), "price": round(mark, 4), "price_kind": kind,
                     "value": round(q * leg.size * mark, 2), "pnl": round(q * leg.size * (mark - books[leg].average), 2)}
-            if not leg.right:
-                delta += q
-            else:
-                left = e.years_left(leg.expiration, today)
-                iv = e.implied_vol(leg.right, mark, spot, leg.strike, left, rate) if spot else None
-                if iv:
-                    greeks = e.model(leg.right, spot, leg.strike, left, iv, rate)
-                    item |= {"iv": round(100 * iv, 1), "delta": round(greeks["delta"], 3)}
-                    delta += q * 100 * greeks["delta"]
-                    theta += q * 100 * greeks["theta"]
-                else:
-                    known = False
-            legs.append(item)
+            legs.append(item | single.get(leg, {}))
         value = sum(leg["value"] for leg in legs)
         pnl = trade.cash + value
         realized = sum(h.realized for h in books.values()) - e.fees(trade.fills) + trade.income
-        options = any(leg.right for leg in held)
-        profit, loss = e.result_range(trade.fills) if options and e.one_expiration(held) else (None, None)
+        shown = held or first
+        options = any(leg.right for leg in shown)
+        ranged = options and e.one_expiration(shown)
+        profit, loss = e.result_range(trade.fills if held else trade.opening) if ranged else (None, None)
         basis = sum(abs(f.quantity) * f.price * f.leg.size for f in trade.opening)
         expirations = [leg.expiration for leg in held if leg.right]
+        contracts = sorted((leg for leg in shown if leg.right), key=lambda leg: (leg.expiration, leg.strike, leg.right))
+        entry, out, quantity = self._sides(trade)
+        until = today if held else date.fromisoformat(market_day(trade.fills[-1].at))
+        begin = trade.entry.get("stop")
+        risk = abs(entry - begin) * abs(quantity) if begin and entry and not options else None
+        sold = [abs(leg.strike / spot - 1) * (1 if (spot < leg.strike) == (leg.right == "C") else -1)
+                for leg in held if leg.right and held[leg] < 0] if spot else []
         found = {"id": row["id"], "symbol": symbol, "strategy": e.shape(held if held else first), "side": e.side(first),
                  "thesis": row["thesis"], "stop": row["stop"], "target": row["target"], "sector": row["sector"],
                  "opened_at": row["opened_at"], "closed_at": None if held else trade.fills[-1].at, "spot": spot,
@@ -546,11 +577,37 @@ class Service:
                  "pnl_percent": round(100 * pnl / basis, 2) if basis and e.side(first) != "Options" else None,
                  "max_profit": _round(profit), "max_loss": _round(loss),
                  "days_left": (date.fromisoformat(min(expirations)) - today).days if expirations else None,
-                 "delta": round(delta, 1) if legs and known else None, "theta": round(theta, 2) if options and known else None,
+                 **(greeks if held else dict.fromkeys(greeks)), "at_entry": trade.entry,
+                 "days_held": (until - date.fromisoformat(market_day(trade.fills[0].at))).days,
+                 "day_percent": round(100 * (spot / previous - 1), 2) if spot and previous else None,
+                 "quantity": gcd(*(shown[leg] for leg in contracts)) if options else held.get(Leg(), quantity),
+                 "entry_price": None if options else _round(books[Leg()].average if held else entry),
+                 "exit_price": None if options or held else _round(out), "cost": round(basis, 2),
+                 "weight": round(100 * abs(value) / equity, 1) if held else None,
+                 "risk_multiple": round(pnl / risk, 2) if risk else None,
+                 "contracts": [{"quantity": shown[leg], "right": leg.right, "strike": leg.strike, "expiration": leg.expiration}
+                               for leg in contracts],
+                 "premium": round(-sum(f.quantity * f.price * 100 for f in trade.opening if f.leg.right), 2) if options else None,
+                 "breakevens": e.breakevens(held, trade.cash) if held and ranged else [],
+                 "sold_distance": round(100 * min(sold), 1) if sold else None,
+                 "of_max_profit": round(100 * pnl / profit) if ranged and profit and profit != inf and profit > 0 else None,
+                 "return_on_risk": round(100 * pnl / loss, 1) if ranged and loss and loss != inf and loss > 0 else None,
+                 "risk_weight": round(100 * loss / equity, 1) if held and ranged and loss and loss != inf and loss > 0 else None,
+                 "ended": None if held else {"expiration": "Expired", "assignment": "Assigned"}.get(trade.ended, "Closed"),
                  "fills": [{"name": leg_name(symbol, f.leg), "quantity": f.quantity, "price": f.price, "fee": f.fee, "at": f.at}
                            for f in trade.fills]}
         found["alerts"] = self._alerts(home, trade, found, bars.get(symbol), equity) if held else []
         return found
+
+    def _sides(self, trade: Trade) -> tuple[float | None, float | None, int]:
+        """Average price in and out of the stock, and all the shares that went in."""
+        fills = [f for f in trade.fills if not f.leg.right]
+        if not fills:
+            return None, None, 0
+        into = [f for f in fills if f.quantity * fills[0].quantity > 0]
+        away = [f for f in fills if f.quantity * fills[0].quantity < 0]
+        average = [sum(f.quantity * f.price for f in part) / sum(f.quantity for f in part) if part else None for part in (into, away)]
+        return average[0], average[1], sum(f.quantity for f in into)
 
     def _alerts(self, home: dict[str, Any], trade: Trade, row: dict[str, Any], bar: dict[str, Any] | None,
                 equity: float) -> list[str]:

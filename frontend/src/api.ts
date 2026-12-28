@@ -6,13 +6,19 @@ export type Side = 'Long' | 'Short' | 'Options'
 export type Right = 'C' | 'P'
 export type Leg = {
   name: string; right: Right | null; strike: number | null; expiration: string | null; quantity: number; average: number
-  price: number; price_kind: 'live' | 'last' | 'saved' | 'old' | 'cost'; value: number; pnl: number; iv?: number; delta?: number
+  price: number; price_kind: 'live' | 'last' | 'saved' | 'old' | 'cost'; value: number; pnl: number; iv?: number; delta?: number; gamma?: number; theta?: number; vega?: number
 }
-export type Trade = {
+export type Greeks = { iv: number | null; delta: number | null; gamma: number | null; theta: number | null; vega: number | null }
+export type Trade = Greeks & {
   id: number; symbol: string; strategy: string; side: Side; thesis: string; stop: number | null; target: number | null
   sector: string | null; opened_at: string; closed_at: string | null; spot: number | null; legs: Leg[]; value: number
   pnl: number; pnl_percent: number | null; realized: number; unrealized: number; fees: number; income: number
-  max_profit: number | null; max_loss: number | null; days_left: number | null; delta: number | null; theta: number | null
+  max_profit: number | null; max_loss: number | null; days_left: number | null
+  at_entry: Partial<Greeks & { spot: number | null; stop: number | null; earnings: string | null }>
+  days_held: number; day_percent: number | null; quantity: number; entry_price: number | null; exit_price: number | null
+  cost: number; weight: number | null; risk_multiple: number | null; premium: number | null; breakevens: number[]
+  contracts: { quantity: number; right: Right; strike: number; expiration: string }[]; sold_distance: number | null
+  of_max_profit: number | null; return_on_risk: number | null; risk_weight: number | null; ended: string | null
   fills: { name: string; quantity: number; price: number; fee: number; at: string }[]; alerts: string[]
 }
 export type Day = { day: string; equity: number; benchmark: number }

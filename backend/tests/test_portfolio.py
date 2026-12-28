@@ -301,3 +301,39 @@ def test_a_strike_that_does_not_exist_is_refused_even_with_a_price(desk):
     desk.quotes.quotes = {("P", 95.0): (2.0, 2.2)}
     with pytest.raises(Refused, match="was not found"):
         desk.open(6, order(leg(1, "P", 94.0, 1.0)))
+
+
+def test_trade_table_numbers(desk):
+    desk.quotes.quotes = {("P", 95.0): (2.0, 2.2), ("P", 90.0): (0.6, 0.8)}
+    desk.open(6, order(leg(-2, "P", 95.0, 2.0), leg(2, "P", 90.0, 0.8)))
+    row = home(desk, 6)["open"][0]
+    assert (row["quantity"], row["premium"], row["days_held"]) == (2, 240, 0)
+    assert row["breakevens"] == [pytest.approx(93.81, abs=0.01)]  # 95 - 1.20, and the fees
+    assert row["sold_distance"] == 5.0 and row["ended"] is None
+    assert row["delta"] > 0 and row["theta"] > 0 and row["vega"] < 0 and row["gamma"] < 0
+    assert row["at_entry"]["spot"] == 100 and row["at_entry"]["delta"] > 0
+    desk.close(row["id"], prices={"XYZ 2027-01-29 95 Put": 1.0, "XYZ 2027-01-29 90 Put": 0.4})
+    row = home(desk, 6)["closed"][0]
+    assert row["pnl"] == pytest.approx(240 - 120 - 5.2)
+    assert row["max_profit"] == pytest.approx(237.4) and row["of_max_profit"] == 48 and row["ended"] == "Closed"
+    desk.open(1, order(leg(10, price=100.0), stop=95.0, target=120.0))
+    trade = home(desk)["open"][0]
+    desk.edit(trade["id"], {"stop": 105.0})  # R stays with the first stop
+    desk.close(trade["id"], prices={"XYZ": 110.0})
+    row = home(desk)["closed"][0]
+    assert (row["entry_price"], row["exit_price"], row["quantity"], row["risk_multiple"]) == (100, 110, 10, 1.96)
+
+
+def test_greeks_match_small_moves():
+    base = e.model("C", 100, 105, 0.25, 0.3, 0.04)
+    up, down = e.model("C", 100.01, 105, 0.25, 0.3, 0.04), e.model("C", 99.99, 105, 0.25, 0.3, 0.04)
+    assert base["gamma"] == pytest.approx((up["delta"] - down["delta"]) / 0.02, rel=1e-4)
+    more = e.model("C", 100, 105, 0.25, 0.301, 0.04)
+    assert base["vega"] == pytest.approx((more["price"] - base["price"]) * 10, rel=1e-2)
+
+
+def test_a_closed_trade_of_the_same_sector_needs_no_price(desk):
+    trade = desk.open(1, order(leg(10, price=100.0)))
+    desk.close(trade, prices={"XYZ": 101.0})
+    desk.open(1, order(leg(10, price=50.0), symbol="ABC"))
+    assert len(home(desk)["open"]) == 1

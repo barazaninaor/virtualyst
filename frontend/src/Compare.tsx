@@ -2,7 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { request, type Portfolio } from './api'
 import { useDesk } from './App'
+import { Trades } from './Trades'
 import { gain, money, percent, RULES, Stat, Title, tone } from './ui'
+
+const RECENT = 20
 
 const NewPortfolio = ({ done }: { done: () => Promise<void> }) => {
   const [error, setError] = useState('')
@@ -37,12 +40,15 @@ const NewPortfolio = ({ done }: { done: () => Promise<void> }) => {
 export const Compare = () => {
   const { data, reload } = useDesk()
   const [adding, setAdding] = useState(false)
+  const [all, setAll] = useState(false)
   const active = data.portfolios.filter((p) => !p.archived)
   const old = data.portfolios.filter((p) => p.archived)
   const sum = (pick: (p: Portfolio) => number) => active.reduce((total, p) => total + pick(p), 0)
   const equity = sum((p) => p.equity), start = sum((p) => p.starting_cash)
   const alerts = active.flatMap((p) => p.open.filter((t) => t.alerts.length).map((t) => ({ p, t })))
   const rows = [...active.sort((a, b) => b.return_percent - a.return_percent), ...old]
+  const homes = new Map(data.portfolios.flatMap((p) => p.closed.map((t) => [t.id, p] as const)))
+  const closed = data.portfolios.flatMap((p) => p.closed).sort((a, b) => (b.closed_at ?? '').localeCompare(a.closed_at ?? ''))
   return (
     <>
       <Title text={`${data.market_open ? 'The market is open.' : 'The market is closed.'} Prices can be 15 minutes late. Checked at ${new Date(data.updated).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>Portfolios</Title>
@@ -66,6 +72,10 @@ export const Compare = () => {
             <td>{p.drawdown ? `−${p.drawdown.toFixed(1)}%` : '0%'}</td></tr>)}</tbody>
         </table></div>
         <p className="muted">A few trades prove nothing. Compare strategies after dozens of closed trades.</p>
+      </section>
+      <section className="card">
+        <div className="head"><h2>Closed Trades</h2>{closed.length > RECENT && <button className="button plain" onClick={() => setAll(!all)}>{all ? 'Show Latest' : `Show All ${closed.length}`}</button>}</div>
+        {closed.length ? <Trades trades={all ? closed : closed.slice(0, RECENT)} reload={reload} homes={homes} closed /> : <p className="muted">No closed trades yet.</p>}
       </section>
       {adding && <NewPortfolio done={async () => { await reload(); setAdding(false) }} />}
     </>

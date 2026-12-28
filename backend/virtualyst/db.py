@@ -40,6 +40,11 @@ incomes = Table("incomes", meta, _id(), Column("trade_id", ForeignKey("trades.id
                 Column("day", String(10), nullable=False), Column("amount", Float, nullable=False),
                 Column("kind", String(12), nullable=False), UniqueConstraint("trade_id", "day", "kind"))
 
+# What was known when the trade was opened. It cannot be found later, so it is kept.
+entries = Table("entries", meta, Column("trade_id", ForeignKey("trades.id"), primary_key=True), Column("spot", Float),
+                Column("stop", Float), Column("iv", Float), Column("delta", Float), Column("gamma", Float),
+                Column("theta", Float), Column("vega", Float), Column("earnings", String(10)))
+
 snapshots = Table("snapshots", meta, Column("portfolio_id", ForeignKey("portfolios.id"), primary_key=True),
                   Column("day", String(10), primary_key=True), Column("equity", Float, nullable=False),
                   Column("benchmark", Float, nullable=False))

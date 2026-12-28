@@ -1,87 +1,11 @@
-import { Fragment, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { request, type Portfolio, type Trade } from './api'
+import { request, type Portfolio } from './api'
 import { useDesk } from './App'
 import { Chart } from './Chart'
 import { TradeForm } from './TradeForm'
-import { day, gain, money, percent, RULES, Stat, Title, tone } from './ui'
-
-const KINDS = { live: '', last: 'last trade', saved: 'saved today', old: 'old price', cost: 'no price' }
-
-const Details = ({ trade, reload }: { trade: Trade; reload: () => Promise<void> }) => {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [prices, setPrices] = useState<Record<string, string>>({})
-  const [reason, setReason] = useState('')
-  const [voiding, setVoiding] = useState(false)
-  const open = trade.legs.length > 0
-  const send = async (path: string, body: unknown) => {
-    setBusy(true)
-    setError('')
-    try {
-      await request(`/trades/${trade.id}${path}`, body)
-      await reload()
-    } catch (problem) { setError((problem as Error).message) }
-    setBusy(false)
-  }
-  const close = (part: number) => send('/close', { percent: part, prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])) })
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const number = (name: string) => (form.get(name) ? Number(form.get(name)) : null)
-    void send('', { stop: number('stop'), target: number('target'), thesis: String(form.get('thesis')) })
-  }
-  return (
-    <div className="details">
-      {trade.alerts.length > 0 && <ul className="warn">{trade.alerts.map((a) => <li key={a}>{a}</li>)}</ul>}
-      {open && <div className="table-wrap"><table>
-        <thead><tr><th>Leg</th><th>Quantity</th><th>Average</th><th>Price</th><th>Value</th><th>Result</th><th>Delta</th><th>IV</th><th>Closing Price</th></tr></thead>
-        <tbody>{trade.legs.map((leg) => <tr key={leg.name}><th>{leg.name}</th><td>{leg.quantity}</td><td>{money(leg.average, 2)}</td>
-          <td>{money(leg.price, 2)} <span className="muted">{KINDS[leg.price_kind]}</span></td><td>{money(leg.value)}</td><td className={tone(leg.pnl)}>{gain(leg.pnl)}</td>
-          <td>{leg.delta?.toFixed(2) ?? '–'}</td><td>{leg.iv === undefined ? '–' : `${leg.iv}%`}</td>
-          <td><input type="number" min={0} step="any" placeholder="Market" aria-label={`Closing price of ${leg.name}`} value={prices[leg.name] ?? ''} onChange={(e) => setPrices({ ...prices, [leg.name]: e.target.value })} /></td></tr>)}</tbody>
-      </table></div>}
-      <p className="muted">Realized {gain(trade.realized, 2)}, of which fees {money(trade.fees, 2)} and dividends {gain(trade.income, 2)}.
-        {trade.max_loss !== null && <> Most profit {trade.max_profit === null ? 'without limit' : money(trade.max_profit)}, most loss {money(trade.max_loss)}.</>}
-        {trade.theta !== null && <> One day is worth about {gain(trade.theta)}.</>}</p>
-      {open ? <form className="fields" onSubmit={save}>
-        {trade.side !== 'Options' && <><label>Stop<input name="stop" type="number" min={0} step="any" defaultValue={trade.stop ?? ''} /></label>
-          <label>Target<input name="target" type="number" min={0} step="any" defaultValue={trade.target ?? ''} /></label></>}
-        <label className="wide">Reason<input name="thesis" maxLength={1000} defaultValue={trade.thesis} /></label>
-        <button className="button plain" disabled={busy}>Save</button>
-      </form> : <p>{trade.thesis || 'No reason was written.'}</p>}
-      <h3>History</h3>
-      <ul>{trade.fills.map((f, i) => <li key={i}>{day(f.at)}: {f.quantity > 0 ? 'bought' : 'sold'} {Math.abs(f.quantity)} × {f.name} at {money(f.price, 2)}</li>)}</ul>
-      {error && <p className="down" role="alert">{error}</p>}
-      <div className="actions left">
-        {open && <button className="button" disabled={busy} onClick={() => void close(100)}>Close Trade</button>}
-        {open && trade.legs.every((l) => l.quantity % 2 === 0) && <button className="button plain" disabled={busy} onClick={() => void close(50)}>Close Half</button>}
-        {!voiding && <button className="button plain" onClick={() => setVoiding(true)}>Entered by Mistake</button>}
-        {voiding && <><input aria-label="What was wrong" placeholder="What was wrong?" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
-          <button className="button plain" disabled={busy || reason.trim().length < 3} onClick={() => void send('/void', { reason: reason.trim() })}>Remove from Results</button>
-          <button className="button plain" onClick={() => setVoiding(false)}>Cancel</button></>}
-      </div>
-    </div>
-  )
-}
-
-const Trades = ({ trades, reload, closed }: { trades: Trade[]; reload: () => Promise<void>; closed?: boolean }) => {
-  const [shown, setShown] = useState<number>()
-  return (
-    <div className="table-wrap"><table>
-      <thead><tr><th>Symbol</th><th>Trade</th><th>Opened</th>{closed ? <th>Closed</th> : <><th>Price</th><th>Stop</th><th>Target</th><th>Days Left</th><th>Value</th></>}<th>Result</th><th>Percent</th></tr></thead>
-      <tbody>{trades.map((t) => <Fragment key={t.id}>
-        <tr className={shown === t.id ? 'selected' : ''}>
-          <th><button className="link" aria-expanded={shown === t.id} onClick={() => setShown(shown === t.id ? undefined : t.id)}>{t.symbol}</button>{t.alerts.length > 0 && <span className="badge down flag">Look</span>}</th>
-          <td>{t.strategy}</td><td>{day(t.opened_at)}</td>
-          {closed ? <td>{t.closed_at && day(t.closed_at)}</td> : <><td>{money(t.spot, 2)}</td><td>{money(t.stop, 2)}</td><td>{money(t.target, 2)}</td><td>{t.days_left ?? '–'}</td><td>{money(t.value)}</td></>}
-          <td className={tone(t.pnl)}>{gain(t.pnl)}</td><td className={tone(t.pnl_percent)}>{percent(t.pnl_percent)}</td>
-        </tr>
-        {shown === t.id && <tr className="detail"><td colSpan={closed ? 6 : 10}><Details trade={t} reload={reload} /></td></tr>}
-      </Fragment>)}</tbody>
-    </table></div>
-  )
-}
+import { Trades } from './Trades'
+import { gain, money, percent, RULES, Stat, Title, tone } from './ui'
 
 const Settings = ({ home, reload }: { home: Portfolio; reload: () => Promise<void> }) => {
   const [message, setMessage] = useState('')

@@ -102,6 +102,17 @@ def result_range(fills: list[Fill]) -> tuple[float | None, float | None]:
     return (None if high == inf else high + cash), (None if low == -inf else -(low + cash))
 
 
+def breakevens(held: Quantities, cash: float) -> list[float]:
+    """Stock prices at which the trade ends at zero, at expiration."""
+    points = sorted({0.0, *(leg.strike for leg in held if leg.right)})
+    results = [payoff(held, s) + cash for s in points]
+    found = [a + (b - a) * x / (x - y) for a, b, x, y in zip(points, points[1:], results, results[1:], strict=False) if x * y < 0]
+    found += [s for s, result in zip(points, results, strict=True) if s and abs(result) < 1e-9]
+    if (rise := slope(held)) and results[-1] * rise < 0:
+        found.append(points[-1] - results[-1] / rise)
+    return sorted(round(s, 2) for s in found)
+
+
 def one_expiration(held: Quantities) -> bool:
     return len({leg.expiration for leg in held if leg.right}) <= 1
 
@@ -169,7 +180,7 @@ def side(held: Quantities) -> str:
     return "Short" if held.get(Leg(), 0) < 0 else "Long"
 
 
-# Black-Scholes, only for delta, theta and a price when the market has none
+# Black-Scholes, only for the Greeks and a price when the market has none
 
 def _cdf(x: float) -> float:
     return (1 + erf(x / sqrt(2))) / 2
@@ -181,12 +192,15 @@ def model(right: str, spot: float, strike: float, years: float, iv: float, rate:
     d1 = (log(spot / strike) + (rate + iv * iv / 2) * years) / root
     d2 = d1 - root
     paid = strike * exp(-rate * years)
-    decay = -spot * exp(-d1 * d1 / 2) / sqrt(2 * pi) * iv / (2 * sqrt(years))
+    bell = exp(-d1 * d1 / 2) / sqrt(2 * pi)
+    decay = -spot * bell * iv / (2 * sqrt(years))
+    # gamma: change of delta for $1 in the stock. vega: for one point of IV. theta: for one day.
+    both = {"gamma": bell / (spot * root), "vega": spot * bell * sqrt(years) / 100}
     if right == "C":
         return {"price": spot * _cdf(d1) - paid * _cdf(d2), "delta": _cdf(d1),
-                "theta": (decay - rate * paid * _cdf(d2)) / 365}
+                "theta": (decay - rate * paid * _cdf(d2)) / 365, **both}
     return {"price": paid * _cdf(-d2) - spot * _cdf(-d1), "delta": _cdf(d1) - 1,
-            "theta": (decay + rate * paid * _cdf(-d2)) / 365}
+            "theta": (decay + rate * paid * _cdf(-d2)) / 365, **both}
 
 
 def implied_vol(right: str, price: float, spot: float, strike: float, years: float, rate: float) -> float | None:
