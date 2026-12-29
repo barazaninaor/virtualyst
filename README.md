@@ -51,6 +51,8 @@ From Analystick it reads whether a business is good and its price is low. A long
 
 It has no broker, reads no news, and does not manage the portfolio Quality at a Fair Price. To stop it, set `enabled = false`.
 
+`.github/workflows/qqq-daily.yml` sends the summary of [QQQ Daily](https://github.com/barazaninaor/qqq) to the same chat at 23:30 Israel time after every US session. The text is written in that repository.
+
 Secrets of the repository (Settings, Secrets and variables, Actions):
 
 | Secret | For |

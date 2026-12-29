@@ -1,9 +1,10 @@
-"""Commands: set-login EMAIL, snapshot, and watch. Logs on GitHub are public, so no amounts are printed."""
+"""Commands: set-login EMAIL, snapshot, watch, and qqq FOLDER. Logs on GitHub are public, so no amounts are printed."""
 from __future__ import annotations
 
 import argparse
 import sys
 from getpass import getpass
+from pathlib import Path
 
 from sqlalchemy import delete, insert
 
@@ -71,16 +72,24 @@ def watch() -> None:
     print(Watch(service()).run())
 
 
+def qqq(folder: str) -> None:
+    from virtualyst.qqq import send
+    print(send(database(), Path(folder)))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="virtualyst")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("set-login", help="set the one login, replacing any previous one").add_argument("email")
     commands.add_parser("snapshot", help="save the value of every portfolio today")
     commands.add_parser("watch", help="one round of the cloud watch: manage trades, open new ones, send alerts")
+    commands.add_parser("qqq", help="send the QQQ Daily summary at 23:30 Israel time").add_argument("folder")
     args = parser.parse_args()
     meta.create_all(database())
     if args.command == "set-login":
         set_login(args.email)
+    elif args.command == "qqq":
+        qqq(args.folder)
     else:
         {"snapshot": snapshot, "watch": watch}[args.command]()
 

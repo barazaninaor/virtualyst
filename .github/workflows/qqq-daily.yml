@@ -1,0 +1,32 @@
+# Sends the QQQ Daily summary to Telegram at 23:30 Israel time, after every US session.
+# GitHub skips many scheduled runs. The first run that starts waits for the hour, and the later ones find that it was sent.
+name: QQQ message
+on:
+  schedule:
+    - cron: '7,22,37,52 17-22 * * 1-5'
+  push:
+    branches: [main]
+    paths: [.github/workflows/qqq-daily.yml, backend/virtualyst/qqq.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qqq-message
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: barazaninaor/qqq, path: qqq}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11', cache: pip, cache-dependency-path: backend/requirements.txt}
+      - run: pip install -q -r backend/requirements.txt
+      - run: python -m virtualyst.cli qqq ../qqq
+        working-directory: backend
